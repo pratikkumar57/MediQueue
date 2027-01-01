@@ -30,12 +30,8 @@ export default function ProfileScreen() {
   const {
     stats,
     queueState,
-    apiBase,
-    isBackendOnline,
-    dbConfigured,
     loading,
     syncing,
-    lastError,
     checkHealth,
     refreshTokens,
     advanceQueue,
@@ -47,13 +43,6 @@ export default function ProfileScreen() {
   useEffect(() => {
     checkHealth();
   }, [checkHealth]);
-
-  const statusText =
-    isBackendOnline && dbConfigured
-      ? 'Synced with PostgreSQL (FastAPI + RBAC)'
-      : isBackendOnline
-        ? 'Backend online - check DATABASE_URL'
-        : 'Offline - showing cached local tokens';
 
   const handleAdvanceQueue = async () => {
     try {
@@ -75,15 +64,13 @@ export default function ProfileScreen() {
     try {
       setActionStatus(null);
       await refreshTokens();
-      setActionStatus({ text: 'Tokens & live queue synced with FastAPI.', isError: false });
+      setActionStatus({ text: 'Tokens & live queue synced.', isError: false });
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Refresh failed';
       setActionStatus({ text: msg, isError: true });
       notify('Refresh Failed', msg);
     }
   };
-
-  const isHealthy = isBackendOnline && dbConfigured;
 
   return (
     <ScrollView
@@ -161,40 +148,12 @@ export default function ProfileScreen() {
         </View>
       </View>
 
-      <View
-        style={[
-          styles.statusBanner,
-          {
-            backgroundColor: isHealthy ? colors.successBg : colors.warnBg,
-            borderColor: isHealthy ? colors.successBorder : colors.warnBorder,
-          },
-        ]}
-      >
-        <Text
-          style={[
-            styles.statusTitle,
-            { color: isHealthy ? colors.successText : colors.warnText },
-          ]}
-        >
-          {statusText}
-        </Text>
-        <Text style={[styles.statusSub, { color: colors.textSecondary }]}>API: {apiBase}</Text>
-        <Text style={[styles.statusSub, { color: colors.textSecondary }]}>
-          Live Queue (h1 / d1): Token #{queueState.current_token} | Ahead: {queueState.queue_ahead}
-        </Text>
-        {lastError ? (
-          <Text style={[styles.errorText, { color: colors.errorText }]}>
-            Last error: {lastError}
-          </Text>
-        ) : null}
-      </View>
-
       <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
         <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>
           Hospital Admin Queue Demo
         </Text>
         <Text style={[styles.meta, { color: colors.textSecondary }]}>
-          Calls FastAPI queue endpoint (h1 / d1) with ADMIN RBAC passcode OPD2027.
+          Calls queue endpoint (h1 / d1) with ADMIN RBAC passcode OPD2027.
         </Text>
         <Pressable
           disabled={syncing}
@@ -266,10 +225,6 @@ const styles = StyleSheet.create({
   segmentRow: { flexDirection: 'row', gap: 8, marginTop: 12 },
   segmentBtn: { flex: 1, paddingVertical: 10, borderRadius: 10, borderWidth: 1, alignItems: 'center' },
   segmentText: { fontSize: 13, fontWeight: '700' },
-  statusBanner: { borderRadius: 14, padding: 14, borderWidth: 1 },
-  statusTitle: { fontSize: 14, fontWeight: '700' },
-  statusSub: { fontSize: 12, marginTop: 4 },
-  errorText: { fontSize: 12, marginTop: 6, fontWeight: '500' },
   sectionTitle: { fontSize: 16, fontWeight: '700' },
   primaryBtn: { marginTop: 14, paddingVertical: 13, borderRadius: 12, alignItems: 'center' },
   secondaryBtn: { marginTop: 10, paddingVertical: 12, borderRadius: 12, alignItems: 'center' },
