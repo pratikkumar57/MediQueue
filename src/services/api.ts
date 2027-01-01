@@ -97,3 +97,34 @@ export async function callNextTokenApi(hospitalId: string, doctorId: string) {
   }
   return res.json();
 }
+
+export async function bookWalkInToken(params: {
+  accessToken: string;
+  hospitalId: string;
+  doctorId: string;
+  patientName: string;
+  phone?: string;
+}) {
+  const baseUrl =
+    (typeof getApiBaseUrl === "function" ? getApiBaseUrl() : null) ||
+    process.env.EXPO_PUBLIC_API_URL ||
+    "http://192.168.1.22:8000";
+  const res = await fetch(`${baseUrl}/tokens/walk-in`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${params.accessToken}`,
+    },
+    body: JSON.stringify({
+      hospital_id: params.hospitalId,
+      doctor_id: params.doctorId,
+      patient_name: params.patientName.trim(),
+      phone: params.phone?.trim() || null,
+    }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err?.detail ?? "Failed to add walk-in token");
+  }
+  return res.json();
+}

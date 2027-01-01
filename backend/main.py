@@ -32,6 +32,12 @@ class LoginRequest(BaseModel):
     passcode: str | None = None
 
 
+class WalkInTokenRequest(BaseModel):
+    hospital_id: str
+    doctor_id: str
+    patient_name: str
+    phone: str | None = None
+
 class BookTokenRequest(BaseModel):
     hospital_id: str
     doctor_id: str
@@ -277,3 +283,17 @@ def analytics_summary() -> dict[str, Any]:
         "hourly_load": [dict(r) for r in hourly],
     }
 
+
+@app.post("/tokens/walk-in")
+def book_walk_in_token(
+    payload: WalkInTokenRequest,
+    _admin: dict[str, Any] = Depends(require_role("ADMIN")),
+) -> dict[str, Any]:
+    result = book_token(
+        BookTokenRequest(
+            hospital_id=payload.hospital_id,
+            doctor_id=payload.doctor_id,
+            patient_name=payload.patient_name,
+        )
+    )
+    return {**result, "source": "walk-in", "phone": payload.phone}
