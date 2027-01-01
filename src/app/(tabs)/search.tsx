@@ -1,262 +1,321 @@
+import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { useState, useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import {
-  View,
-  Text,
-  StyleSheet,
-  TextInput,
   ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
   TouchableOpacity,
-  FlatList,
+  View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
-import { colors, spacing, radius } from '../../theme/tokens';
-import { HOSPITALS, STATES } from '../../data/hospitals';
+import {
+  HOSPITALS,
+  HOSPITAL_TYPES,
+  SPECIALTY_FILTERS,
+  STATES,
+} from '../../data/hospitals';
+import { colors, radius, spacing } from '../../theme/tokens';
+
+const SPECIALTY_ALIASES: Record<string, string[]> = {
+  Eye: ['eye', 'ophthalmology', 'vision', 'retina', 'cataract'],
+  Skin: ['skin', 'dermatology', 'derma', 'rash', 'allergy'],
+  Bone: ['bone', 'ortho', 'orthopedics', 'joint', 'fracture'],
+  Heart: ['heart', 'cardiology', 'cardiac', 'bp'],
+  Neurology: ['neurology', 'brain', 'nerve', 'migraine'],
+  ENT: ['ent', 'ear', 'nose', 'throat', 'sinus'],
+  Dental: ['dental', 'tooth', 'teeth', 'gum'],
+  Pediatrics: ['pediatrics', 'child', 'kids', 'infant'],
+  Gynecology: ['gynecology', 'women', 'maternity', 'pregnancy'],
+  Oncology: ['oncology', 'cancer', 'tumor'],
+  'General Medicine': ['general medicine', 'general opd', 'fever', 'physician'],
+};
+
+function matchesSpecialty(hospital: any, selectedSpecialty: string): boolean {
+  if (selectedSpecialty === 'All') return true;
+  const aliases = SPECIALTY_ALIASES[selectedSpecialty] ?? [selectedSpecialty.toLowerCase()];
+  const hospitalSpecialties: string[] = Array.isArray(hospital?.specialties)
+    ? hospital.specialties
+    : [];
+  const hospitalDepartments: string[] = Array.isArray(hospital?.departments)
+    ? hospital.departments
+    : [];
+  const doctorSpecialties: string[] = Array.isArray(hospital?.doctors)
+    ? hospital.doctors.map((d: any) => String(d?.specialty ?? ''))
+    : [];
+
+  const combined = [...hospitalSpecialties, ...hospitalDepartments, ...doctorSpecialties].map(
+    (item) => item.toLowerCase()
+  );
+
+  return combined.some((entry) => aliases.some((alias) => entry.includes(alias)));
+}
 
 export default function SearchScreen() {
   const [query, setQuery] = useState('');
-  const [selectedState, setSelectedState] = useState('All');
-  const [selectedCity, setSelectedCity] = useState('All');
-
-  const cities = useMemo(() => {
-    const base =
-      selectedState === 'All'
-        ? HOSPITALS
-        : HOSPITALS.filter((h) => h.state === selectedState);
-    const unique = Array.from(new Set(base.map((h) => h.city)));
-    return ['All', ...unique];
-  }, [selectedState]);
+  const [selectedType, setSelectedType] = useState<string>('All');
+  const [selectedState, setSelectedState] = useState<string>('All');
+  const [selectedSpecialty, setSelectedSpecialty] = useState<string>('All');
 
   const filteredHospitals = useMemo(() => {
-    return HOSPITALS.filter((h) => {
-      const matchesState = selectedState === 'All' || h.state === selectedState;
-      const matchesCity = selectedCity === 'All' || h.city === selectedCity;
-      const q = query.trim().toLowerCase();
-      const matchesQuery =
-        !q ||
-        h.name.toLowerCase().includes(q) ||
-        h.city.toLowerCase().includes(q) ||
-        h.departments.some((d) => d.toLowerCase().includes(q));
-      return matchesState && matchesCity && matchesQuery;
-    });
-  }, [query, selectedState, selectedCity]);
+    const q = query.trim().toLowerCase();
 
-  const handleStateSelect = (state: string) => {
-    setSelectedState(state);
-    setSelectedCity('All');
+    return (HOSPITALS as any[]).filter((hospital) => {
+      const typeMatch =
+        selectedType === 'All' ||
+        String(hospital?.type ?? 'Private').toLowerCase() === selectedType.toLowerCase();
+
+      const stateMatch =
+        selectedState === 'All' ||
+        String(hospital?.state ?? '').toLowerCase() === selectedState.toLowerCase();
+
+      const specialtyMatch = matchesSpecialty(hospital, selectedSpecialty);
+
+      if (!typeMatch || !stateMatch || !specialtyMatch) return false;
+      if (!q) return true;
+
+      const haystack = [
+        hospital?.name,
+        hospital?.area,
+        hospital?.city,
+        hospital?.state,
+        hospital?.address,
+        hospital?.type,
+        ...(hospital?.specialties ?? []),
+        ...(hospital?.departments ?? []),
+        ...((hospital?.doctors ?? []).flatMap((d: any) => [d?.name, d?.specialty])),
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+
+      return haystack.includes(q);
+    });
+  }, [query, selectedType, selectedState, selectedSpecialty]);
+
+  const clearFilters = () => {
+    setQuery('');
+    setSelectedType('All');
+    setSelectedState('All');
+    setSelectedSpecialty('All');
   };
 
   return (
     <SafeAreaView style={styles.container}>
-      <View style={styles.header}>
-        <Text style={styles.title}>Find Hospitals</Text>
-        <Text style={styles.sub}>Select state, city or search specialty</Text>
-
-        {/* Search Input */}
-        <View style={styles.searchBox}>
-          <Ionicons name="search-outline" size={20} color={colors.textMuted} />
-          <TextInput
-            style={styles.input}
-            placeholder="Search hospital, city, or department..."
-            placeholderTextColor={colors.textMuted}
-            value={query}
-            onChangeText={setQuery}
-          />
-          {query.length > 0 && (
-            <TouchableOpacity onPress={() => setQuery('')}>
-              <Ionicons name="close-circle" size={18} color={colors.textMuted} />
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        <View style={styles.headerRow}>
+          <View>
+            <Text style={styles.heading}>Find Hospitals</Text>
+            <Text style={styles.subheading}>Search by area, Govt/Private, or specialist</Text>
+          </View>
+          {(query || selectedType !== 'All' || selectedState !== 'All' || selectedSpecialty !== 'All') ? (
+            <TouchableOpacity style={styles.resetBtn} onPress={clearFilters}>
+              <Text style={styles.resetText}>Reset</Text>
             </TouchableOpacity>
-          )}
+          ) : null}
         </View>
 
-        {/* State Chips */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.chipRow}
-        >
-          {STATES.map((state) => {
-            const active = selectedState === state;
+        <View style={styles.searchBox}>
+          <Ionicons name="search-outline" size={18} color="#6B7280" />
+          <TextInput
+            value={query}
+            onChangeText={setQuery}
+            placeholder="Area, city, hospital, or doctor (e.g. Tajganj, Eye)..."
+            placeholderTextColor="#9CA3AF"
+            style={styles.searchInput}
+          />
+          {query ? (
+            <TouchableOpacity onPress={() => setQuery('')}>
+              <Ionicons name="close-circle" size={18} color="#9CA3AF" />
+            </TouchableOpacity>
+          ) : null}
+        </View>
+
+        <Text style={styles.filterLabel}>Hospital Type</Text>
+        <View style={styles.rowWrap}>
+          {HOSPITAL_TYPES.map((type) => {
+            const active = selectedType === type;
             return (
               <TouchableOpacity
-                key={state}
+                key={type}
                 style={[styles.chip, active && styles.chipActive]}
-                onPress={() => handleStateSelect(state)}
+                onPress={() => setSelectedType(type)}
               >
-                <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                  {state}
-                </Text>
+                <Text style={[styles.chipText, active && styles.chipTextActive]}>{type}</Text>
               </TouchableOpacity>
             );
           })}
-        </ScrollView>
+        </View>
 
-        {/* City Chips */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.chipRow}
-        >
-          {cities.map((city) => {
-            const active = selectedCity === city;
+        <Text style={styles.filterLabel}>State</Text>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.hScroll}>
+          {STATES.map((stateName) => {
+            const active = selectedState === stateName;
             return (
               <TouchableOpacity
-                key={city}
-                style={[styles.cityChip, active && styles.cityChipActive]}
-                onPress={() => setSelectedCity(city)}
+                key={stateName}
+                style={[styles.chip, active && styles.chipActive]}
+                onPress={() => setSelectedState(stateName)}
               >
-                <Text style={[styles.cityChipText, active && styles.cityChipTextActive]}>
-                  {city}
-                </Text>
+                <Text style={[styles.chipText, active && styles.chipTextActive]}>{stateName}</Text>
               </TouchableOpacity>
             );
           })}
         </ScrollView>
-      </View>
 
-      {/* Hospital List */}
-      <FlatList
-        data={filteredHospitals}
-        keyExtractor={(item) => item.id}
-        contentContainerStyle={styles.list}
-        showsVerticalScrollIndicator={false}
-        ListEmptyComponent={
-          <View style={styles.emptyBox}>
-            <Ionicons name="medical-outline" size={36} color={colors.textMuted} />
-            <Text style={styles.emptyText}>No partner hospitals found.</Text>
+        <Text style={styles.filterLabel}>Speciality / Problem</Text>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.hScroll}>
+          {SPECIALTY_FILTERS.map((spec) => {
+            const active = selectedSpecialty === spec;
+            return (
+              <TouchableOpacity
+                key={spec}
+                style={[styles.chip, active && styles.chipActive]}
+                onPress={() => setSelectedSpecialty(spec)}
+              >
+                <Text style={[styles.chipText, active && styles.chipTextActive]}>{spec}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+
+        <Text style={styles.resultCount}>
+          {filteredHospitals.length} {filteredHospitals.length === 1 ? 'hospital' : 'hospitals'} found
+        </Text>
+
+        {filteredHospitals.length === 0 ? (
+          <View style={styles.emptyCard}>
+            <Ionicons name="medkit-outline" size={28} color="#9CA3AF" />
+            <Text style={styles.emptyTitle}>No matching hospitals</Text>
+            <Text style={styles.emptySub}>Try clearing a specialty or switching Govt/Private.</Text>
           </View>
-        }
-        renderItem={({ item }) => (
-          <TouchableOpacity style={styles.card} activeOpacity={0.85} onPress={() => router.push(`/hospital/${item.id}` as never)}>
-            <View style={styles.cardTop}>
-              <View style={styles.badge}>
-                <Ionicons name="shield-checkmark" size={13} color={colors.secondary} />
-                <Text style={styles.badgeText}>MediQueue Partner</Text>
-              </View>
-              <View style={styles.ratingBox}>
-                <Ionicons name="star" size={13} color="#F59E0B" />
-                <Text style={styles.ratingText}>{item.rating}</Text>
-              </View>
-            </View>
-
-            <Text style={styles.hospitalName}>{item.name}</Text>
-            <View style={styles.locationRow}>
-              <Ionicons name="location-outline" size={14} color={colors.textMuted} />
-              <Text style={styles.address}>{item.address}</Text>
-            </View>
-
-            <View style={styles.deptRow}>
-              {item.departments.slice(0, 3).map((dept) => (
-                <View key={dept} style={styles.deptTag}>
-                  <Text style={styles.deptText}>{dept}</Text>
-                </View>
-              ))}
-            </View>
-
-            <View style={styles.cardFooter}>
-              <View style={styles.stat}>
-                <Ionicons name="people-outline" size={15} color={colors.primary} />
-                <Text style={styles.statText}>{item.currentQueue} in queue</Text>
-              </View>
-              <View style={styles.stat}>
-                <Ionicons name="time-outline" size={15} color={colors.secondary} />
-                <Text style={[styles.statText, { color: colors.secondary, fontWeight: '700' }]}>
-                  ~{item.aiWaitMinutes} min AI wait
+        ) : (
+          filteredHospitals.map((hospital) => (
+            <TouchableOpacity
+              key={String(hospital.id)}
+              style={styles.card}
+              onPress={() =>
+                router.push({
+                  pathname: '/hospital/[id]',
+                  params: {
+                    id: String(hospital.id),
+                    specialty: selectedSpecialty !== 'All' ? selectedSpecialty : undefined,
+                  },
+                })
+              }
+            >
+              <View style={styles.cardTop}>
+                <Text style={styles.cardTitle} numberOfLines={1}>
+                  {hospital.name}
                 </Text>
+                <View style={[styles.badge, hospital.type === 'Govt' ? styles.badgeGovt : styles.badgePrivate]}>
+                  <Text style={styles.badgeText}>{hospital.type ?? 'Private'}</Text>
+                </View>
               </View>
-            </View>
-          </TouchableOpacity>
+
+              <Text style={styles.cardMeta}>
+                {hospital.area ? `${hospital.area}, ` : ''}
+                {hospital.city}, {hospital.state}
+              </Text>
+
+              <View style={styles.specRow}>
+                {(hospital.specialties ?? []).slice(0, 4).map((spec: string) => (
+                  <View key={spec} style={styles.specTag}>
+                    <Text style={styles.specTagText}>{spec}</Text>
+                  </View>
+                ))}
+              </View>
+
+              <View style={styles.cardFooter}>
+                <Text style={styles.waitText}>
+                  Queue: {hospital.currentQueue ?? 0} • Est. ~{hospital.aiWaitMinutes ?? 15} min
+                </Text>
+                <Text style={styles.linkText}>View & Book →</Text>
+              </View>
+            </TouchableOpacity>
+          ))
         )}
-      />
+      </ScrollView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background },
-  header: { paddingHorizontal: spacing.md, paddingTop: spacing.sm, gap: spacing.sm },
-  title: { fontSize: 24, fontWeight: '800', color: colors.primary },
-  sub: { fontSize: 13, color: colors.textMuted, marginTop: -4 },
+  container: { flex: 1, backgroundColor: colors.background ?? '#FFFFFF' },
+  content: { padding: spacing?.md ?? 16, paddingBottom: 32 },
+  headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
+  heading: { fontSize: 22, fontWeight: '700', color: colors.text ?? '#111827' },
+  subheading: { fontSize: 13, color: '#6B7280', marginTop: 2 },
+  resetBtn: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, backgroundColor: '#F3F4F6' },
+  resetText: { fontSize: 12, fontWeight: '600', color: '#374151' },
   searchBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.md,
-    paddingHorizontal: 12,
-    height: 46,
     gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: radius?.md ?? 12,
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+    backgroundColor: '#F9FAFB',
+    marginBottom: 14,
   },
-  input: { flex: 1, fontSize: 14, color: colors.text },
-  chipRow: { gap: 8, paddingVertical: 2 },
+  searchInput: { flex: 1, fontSize: 14, color: '#111827' },
+  filterLabel: { fontSize: 12, fontWeight: '600', color: '#4B5563', marginBottom: 6 },
+  rowWrap: { flexDirection: 'row', gap: 8, marginBottom: 12, flexWrap: 'wrap' },
+  hScroll: { marginBottom: 12 },
   chip: {
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: radius.full,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  chipActive: { backgroundColor: colors.primary, borderColor: colors.primary },
-  chipText: { fontSize: 13, fontWeight: '600', color: colors.text },
-  chipTextActive: { color: '#FFFFFF' },
-  cityChip: {
     paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: radius.full,
-    backgroundColor: colors.primaryLight,
-  },
-  cityChipActive: { backgroundColor: colors.secondary },
-  cityChipText: { fontSize: 12, fontWeight: '600', color: colors.primary },
-  cityChipTextActive: { color: '#FFFFFF' },
-  list: { padding: spacing.md, gap: spacing.md },
-  card: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.lg,
-    padding: spacing.md,
+    paddingVertical: 7,
+    borderRadius: 999,
     borderWidth: 1,
-    borderColor: colors.border,
-    gap: 8,
+    borderColor: '#D1D5DB',
+    backgroundColor: '#FFFFFF',
+    marginRight: 8,
   },
-  cardTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  badge: {
-    flexDirection: 'row',
+  chipActive: { backgroundColor: colors.primary ?? '#0F766E', borderColor: colors.primary ?? '#0F766E' },
+  chipText: { fontSize: 12, fontWeight: '600', color: '#374151' },
+  chipTextActive: { color: '#FFFFFF' },
+  resultCount: { fontSize: 12, color: '#6B7280', marginBottom: 10, fontWeight: '500' },
+  emptyCard: {
     alignItems: 'center',
-    gap: 4,
-    backgroundColor: colors.secondaryLight,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: radius.full,
-  },
-  badgeText: { fontSize: 11, fontWeight: '700', color: '#115E59' },
-  ratingBox: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  ratingText: { fontSize: 13, fontWeight: '700', color: colors.text },
-  hospitalName: { fontSize: 17, fontWeight: '700', color: colors.text },
-  locationRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  address: { fontSize: 13, color: colors.textMuted },
-  deptRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 2 },
-  deptTag: {
-    backgroundColor: colors.background,
+    padding: 28,
+    borderRadius: radius?.md ?? 12,
     borderWidth: 1,
-    borderColor: colors.border,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: radius.sm,
+    borderColor: '#E5E7EB',
+    backgroundColor: '#F9FAFB',
+    gap: 6,
   },
-  deptText: { fontSize: 11, color: colors.textMuted, fontWeight: '600' },
+  emptyTitle: { fontSize: 15, fontWeight: '600', color: '#111827' },
+  emptySub: { fontSize: 12, color: '#6B7280', textAlign: 'center' },
+  card: {
+    padding: 14,
+    borderRadius: radius?.md ?? 12,
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+    backgroundColor: '#FFFFFF',
+    marginBottom: 12,
+  },
+  cardTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+  cardTitle: { flex: 1, fontSize: 16, fontWeight: '700', color: '#111827' },
+  badge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 },
+  badgeGovt: { backgroundColor: '#FEF3C7' },
+  badgePrivate: { backgroundColor: '#CCFBF1' },
+  badgeText: { fontSize: 11, fontWeight: '700', color: '#111827' },
+  cardMeta: { fontSize: 12, color: '#6B7280', marginTop: 4 },
+  specRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 },
+  specTag: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, backgroundColor: '#F3F4F6' },
+  specTagText: { fontSize: 11, color: '#374151', fontWeight: '500' },
   cardFooter: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
+    alignItems: 'center',
+    marginTop: 12,
     paddingTop: 10,
-    marginTop: 4,
+    borderTopWidth: 1,
+    borderTopColor: '#F3F4F6',
   },
-  stat: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  statText: { fontSize: 13, color: colors.text, fontWeight: '600' },
-  emptyBox: { alignItems: 'center', marginTop: 60, gap: 8 },
-  emptyText: { fontSize: 15, color: colors.textMuted, fontWeight: '600' },
+  waitText: { fontSize: 12, color: '#4B5563' },
+  linkText: { fontSize: 12, fontWeight: '700', color: colors.primary ?? '#0F766E' },
 });
-

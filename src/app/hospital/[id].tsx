@@ -1,29 +1,166 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  Alert,
+  Linking,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { HospitalMapCard } from '../../components/HospitalMapCard';
+
 import { useTokens } from '../../context/TokenContext';
 import { HOSPITALS } from '../../data/hospitals';
 import { colors, radius, spacing } from '../../theme/tokens';
 
+type Coords = { lat: number; lng: number };
+
+function haversineKm(a: Coords, b: Coords): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(b.lat - a.lat);
+  const dLng = toRad(b.lng - a.lng);
+  const sinLat = Math.sin(dLat / 2);
+  const sinLng = Math.sin(dLng / 2);
+  const h =
+    sinLat * sinLat +
+    Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * sinLng * sinLng;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
 export default function HospitalProfileScreen() {
-  const { id } = useLocalSearchParams<{ id?: string }>();
+  const { id, specialty } = useLocalSearchParams<{ id?: string; specialty?: string }>();
   const { bookToken } = useTokens() as {
     bookToken: (payload: { hospital: any; doctor: any }) => Promise<any>;
   };
 
-  const hospital =
-    (HOSPITALS as any[]).find((h) => String(h.id) === String(id)) ?? (HOSPITALS as any[])[0];
+  const hospital = useMemo(
+    () =>
+      (HOSPITALS as any[]).find((h) => String(h.id) === String(id)) ??
+      (HOSPITALS as any[])[0],
+    [id]
+  );
 
   const doctors: any[] = Array.isArray(hospital?.doctors) ? hospital.doctors : [];
+
+  const initialDoctorId = useMemo(() => {
+    if (specialty) {
+      const target = String(specialty).toLowerCase();
+      const matched = doctors.find((d) =>
+        String(d?.specialty ?? '').toLowerCase().includes(target)
+      );
+      if (matched) return matched.id;
+    }
+    return doctors[0]?.id;
+  }, [doctors, specialty]);
+
   const [selectedDoctorId, setSelectedDoctorId] = useState<string | number | undefined>(
-    doctors[0]?.id
+    initialDoctorId
   );
   const [booking, setBooking] = useState(false);
+  const [userCoords, setUserCoords] = useState<Coords | null>(null);
+  const [gpsStatus, setGpsStatus] = useState<'loading' | 'ready' | 'fallback'>('loading');
+
+  useEffect(() => {
+    setSelectedDoctorId(initialDoctorId);
+  }, [initialDoctorId]);
+
+  useEffect(() => {
+    let active = true;
+
+    const loadLocation = async () => {
+      try {
+        if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.geolocation) {
+          navigator.geolocation.getCurrentPosition(
+            (pos) => {
+              if (!active) return;
+              setUserCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+              setGpsStatus('ready');
+            },
+            () => {
+              if (active) setGpsStatus('fallback');
+            },
+            { timeout: 6000 }
+          );
+          return;
+        }
+
+        const Location = await import('expo-location');
+        const perm = await Location.requestForegroundPermissionsAsync();
+        if (perm.status !== 'granted') {
+          if (active) setGpsStatus('fallback');
+          return;
+        }
+
+        const current = await Location.getCurrentPositionAsync({
+          accuracy: Location.Accuracy.Balanced,
+        });
+        if (!active) return;
+        setUserCoords({
+          lat: current.coords.latitude,
+          lng: current.coords.longitude,
+        });
+        setGpsStatus('ready');
+      } catch {
+        if (active) setGpsStatus('fallback');
+      }
+    };
+
+    loadLocation();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const selectedDoctor =
     doctors.find((d) => String(d.id) === String(selectedDoctorId)) ?? doctors[0];
+
+  const hospitalCoords: Coords | null = hospital?.coordinates
+    ? {
+        lat: Number(hospital.coordinates.lat),
+        lng: Number(hospital.coordinates.lng),
+      }
+    : null;
+
+  const distanceKm = useMemo(() => {
+    if (!userCoords || !hospitalCoords) return null;
+    return haversineKm(userCoords, hospitalCoords);
+  }, [userCoords, hospitalCoords]);
+
+  const driveMins = distanceKm !== null ? Math.max(2, Math.round((distanceKm / 28) * 60)) : null;
+
+  const handleOpenRoute = async () => {
+    if (!hospitalCoords) {
+      Alert.alert('Coordinates Missing', 'Hospital location coordinates are unavailable.');
+      return;
+    }
+
+    const dest = `${hospitalCoords.lat},${hospitalCoords.lng}`;
+    const originParam = userCoords ? `&origin=${userCoords.lat},${userCoords.lng}` : '';
+    const webUrl = `https://www.google.com/maps/dir/?api=1${originParam}&destination=${dest}&travelmode=driving`;
+
+    try {
+      if (Platform.OS === 'web') {
+        window.open(webUrl, '_blank', 'noopener,noreferrer');
+        return;
+      }
+
+      const nativeUrl =
+        Platform.OS === 'ios'
+          ? `http://maps.apple.com/?daddr=${dest}&dirflg=d`
+          : `google.navigation:q=${dest}&mode=d`;
+
+      const supported = await Linking.canOpenURL(nativeUrl);
+      await Linking.openURL(supported ? nativeUrl : webUrl);
+    } catch {
+      Alert.alert('Route Error', 'Unable to launch maps application.');
+    }
+  };
 
   const handleBook = async () => {
     if (!hospital || !selectedDoctor) {
@@ -38,7 +175,8 @@ export default function HospitalProfileScreen() {
       const waitMins =
         created?.estimatedWaitMins ??
         created?.estimated_wait_mins ??
-        (selectedDoctor.queueLength ?? 0) * (selectedDoctor.avgMins ?? 5);
+        (selectedDoctor.queueAhead ?? selectedDoctor.queueLength ?? 0) *
+          (selectedDoctor.avgMins ?? 6);
 
       Alert.alert(
         'Digital Token Confirmed',
@@ -58,6 +196,8 @@ export default function HospitalProfileScreen() {
     }
   };
 
+  const MapCardAny = HospitalMapCard as any;
+
   return (
     <SafeAreaView style={styles.container}>
       <ScrollView contentContainerStyle={styles.content}>
@@ -65,27 +205,61 @@ export default function HospitalProfileScreen() {
           <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
             <Ionicons name="arrow-back" size={20} color={colors.text ?? '#111827'} />
           </TouchableOpacity>
-          <Text style={styles.title} numberOfLines={1}>
-            {hospital?.name ?? 'Hospital'}
-          </Text>
+          <View style={styles.titleWrap}>
+            <Text style={styles.title} numberOfLines={1}>
+              {hospital?.name ?? 'Hospital'}
+            </Text>
+            <Text style={styles.badgeText}>{hospital?.type ?? 'Private'}</Text>
+          </View>
         </View>
 
-        {hospital?.address ? <Text style={styles.subtitle}>{hospital.address}</Text> : null}
+        {hospital?.address ? (
+          <Text style={styles.subtitle}>
+            {hospital.area ? `${hospital.area} • ` : ''}
+            {hospital.address}
+          </Text>
+        ) : null}
+
+        <View style={styles.mapSection}>
+          <MapCardAny
+            hospital={hospital}
+            latitude={hospitalCoords?.lat}
+            longitude={hospitalCoords?.lng}
+            userCoords={userCoords}
+          />
+          <View style={styles.routeBar}>
+            <View style={styles.routeInfo}>
+              <Ionicons name="navigate-outline" size={18} color={colors.primary ?? '#0F766E'} />
+              <Text style={styles.routeText}>
+                {distanceKm !== null
+                  ? `${distanceKm.toFixed(1)} km away • ~${driveMins} min drive`
+                  : gpsStatus === 'loading'
+                    ? 'Fetching live GPS location...'
+                    : 'GPS permission off — route uses hospital pin'}
+              </Text>
+            </View>
+            <TouchableOpacity style={styles.routeBtn} onPress={handleOpenRoute}>
+              <Ionicons name="map-outline" size={16} color="#FFFFFF" />
+              <Text style={styles.routeBtnText}>Route</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
 
         <Text style={styles.sectionTitle}>Select Doctor</Text>
         {doctors.map((doc) => {
           const active = String(doc.id) === String(selectedDoctor?.id);
-          const estWait = (doc.queueLength ?? 0) * (doc.avgMins ?? 5);
+          const queueCount = doc.queueAhead ?? doc.queueLength ?? 0;
+          const estWait = queueCount * (doc.avgMins ?? 6);
           return (
             <TouchableOpacity
               key={String(doc.id)}
               style={[styles.docCard, active && styles.docCardActive]}
               onPress={() => setSelectedDoctorId(doc.id)}
             >
-              <View>
+              <View style={styles.docInfo}>
                 <Text style={styles.docName}>{doc.name}</Text>
                 <Text style={styles.docMeta}>
-                  {doc.specialty ?? 'General OPD'} - ~{estWait} min wait
+                  {doc.specialty ?? 'General OPD'} • {doc.room ?? 'OPD'} • ~{estWait} min wait
                 </Text>
               </View>
               <Ionicons
@@ -118,11 +292,51 @@ export default function HospitalProfileScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background ?? '#FFFFFF' },
-  content: { padding: spacing?.md ?? 16, paddingBottom: 100 },
+  content: { padding: spacing?.md ?? 16, paddingBottom: 108 },
   topBar: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 8 },
   backBtn: { padding: 8, borderRadius: radius?.md ?? 10, backgroundColor: '#F3F4F6' },
-  title: { flex: 1, fontSize: 20, fontWeight: '700', color: colors.text ?? '#111827' },
-  subtitle: { fontSize: 13, color: '#6B7280', marginBottom: 16 },
+  titleWrap: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  title: { flex: 1, fontSize: 19, fontWeight: '700', color: colors.text ?? '#111827' },
+  badgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#0F766E',
+    backgroundColor: '#CCFBF1',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+  },
+  subtitle: { fontSize: 13, color: '#6B7280', marginBottom: 14 },
+  mapSection: {
+    borderRadius: radius?.md ?? 12,
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+    overflow: 'hidden',
+    backgroundColor: '#F9FAFB',
+    marginBottom: 18,
+  },
+  routeBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: 12,
+    gap: 10,
+    borderTopWidth: 1,
+    borderTopColor: '#E5E7EB',
+    backgroundColor: '#FFFFFF',
+  },
+  routeInfo: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  routeText: { flex: 1, fontSize: 12, color: '#374151', fontWeight: '500' },
+  routeBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 10,
+    backgroundColor: colors.primary ?? '#0F766E',
+  },
+  routeBtnText: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
   sectionTitle: { fontSize: 16, fontWeight: '600', marginBottom: 10, color: '#111827' },
   docCard: {
     flexDirection: 'row',
@@ -136,6 +350,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
   },
   docCardActive: { borderColor: colors.primary ?? '#0F766E', backgroundColor: '#F0FDFA' },
+  docInfo: { flex: 1, paddingRight: 10 },
   docName: { fontSize: 15, fontWeight: '600', color: '#111827' },
   docMeta: { fontSize: 12, color: '#6B7280', marginTop: 2 },
   footer: {
