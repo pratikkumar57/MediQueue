@@ -5,12 +5,14 @@ import {
   Pressable,
   RefreshControl,
   ScrollView,
+  TextInput,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
 import { useTokens } from '../../context/TokenContext';
 import { useTheme } from '../../context/ThemeContext';
+import { bookWalkInToken } from '../../services/api';
 
 const THEME_OPTIONS = [
   { key: 'light' as const, label: 'Light' },
@@ -39,6 +41,9 @@ export default function ProfileScreen() {
   const { colors, themeMode, setTheme } = useTheme();
 
   const [actionStatus, setActionStatus] = useState<{ text: string; isError: boolean } | null>(null);
+  const [walkInName, setWalkInName] = useState('');
+  const [walkInPhone, setWalkInPhone] = useState('');
+  const [addingWalkIn, setAddingWalkIn] = useState(false);
 
   useEffect(() => {
     checkHealth();
@@ -57,6 +62,48 @@ export default function ProfileScreen() {
       const msg = error instanceof Error ? error.message : 'Could not advance queue';
       setActionStatus({ text: msg, isError: true });
       notify('Admin Action Failed', msg);
+    }
+  };
+
+  
+  const handleAddWalkIn = async () => {
+    const trimmedName = walkInName.trim();
+    if (!trimmedName) {
+      setActionStatus({ text: 'Enter walk-in patient name.', isError: true });
+      return;
+    }
+    try {
+      setAddingWalkIn(true);
+      setActionStatus(null);
+      const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://192.168.1.22:8000';
+      const loginRes = await fetch(`${baseUrl}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role: 'ADMIN', identifier: 'opd-admin', passcode: 'OPD2027' }),
+      });
+      if (!loginRes.ok) throw new Error('Admin auth failed');
+      const loginData = await loginRes.json();
+      const created = await bookWalkInToken({
+        accessToken: loginData.access_token,
+        hospitalId: 'h1',
+        doctorId: 'd1',
+        patientName: trimmedName,
+        phone: walkInPhone.trim() || undefined,
+      });
+      setWalkInName('');
+      setWalkInPhone('');
+      await refreshTokens();
+      const tok = created?.token_number ?? created?.token ?? '';
+      setActionStatus({
+        text: tok ? `Walk-in token #${tok} added for ${trimmedName}.` : `Walk-in token added for ${trimmedName}.`,
+        isError: false,
+      });
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Walk-in failed';
+      setActionStatus({ text: msg, isError: true });
+      notify('Walk-in Failed', msg);
+    } finally {
+      setAddingWalkIn(false);
     }
   };
 
