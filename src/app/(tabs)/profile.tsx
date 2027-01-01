@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 import { useTokens } from '../../context/TokenContext';
 import { useTheme } from '../../context/ThemeContext';
-import { bookWalkInToken } from '../../services/api';
+import { bookWalkInToken, loginHospitalStaff } from '../../services/api';
 
 const THEME_OPTIONS = [
   { key: 'light' as const, label: 'Light' },
@@ -44,6 +44,12 @@ export default function ProfileScreen() {
   const [walkInName, setWalkInName] = useState('');
   const [walkInPhone, setWalkInPhone] = useState('');
   const [addingWalkIn, setAddingWalkIn] = useState(false);
+  const [staffId, setStaffId] = useState('opd-admin');
+  const [staffPasscode, setStaffPasscode] = useState('');
+  const [hospitalId, setHospitalId] = useState('h1');
+  const [doctorId, setDoctorId] = useState('d1');
+  const [signingIn, setSigningIn] = useState(false);
+  const [staffSession, setStaffSession] = useState<{ access_token: string; subject: string; hospital_id: string; doctor_id: string } | null>(null);
 
   useEffect(() => {
     checkHealth();
@@ -66,6 +72,33 @@ export default function ProfileScreen() {
   };
 
   
+  
+  const handleStaffLogin = async () => {
+    if (!staffPasscode.trim()) {
+      setActionStatus({ text: 'Enter hospital/doctor passcode.', isError: true });
+      return;
+    }
+    try {
+      setSigningIn(true);
+      setActionStatus(null);
+      const auth = await loginHospitalStaff({
+        identifier: staffId,
+        passcode: staffPasscode.trim(),
+        hospitalId,
+        doctorId,
+      });
+      setStaffSession(auth);
+      setStaffPasscode('');
+      setActionStatus({ text: `Signed in as ${auth.subject} (${auth.hospital_id}/${auth.doctor_id}).`, isError: false });
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Login failed';
+      setActionStatus({ text: msg, isError: true });
+      notify('Staff Login Failed', msg);
+    } finally {
+      setSigningIn(false);
+    }
+  };
+
   const handleAddWalkIn = async () => {
     const trimmedName = walkInName.trim();
     if (!trimmedName) {
@@ -75,18 +108,13 @@ export default function ProfileScreen() {
     try {
       setAddingWalkIn(true);
       setActionStatus(null);
-      const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://192.168.1.22:8000';
-      const loginRes = await fetch(`${baseUrl}/auth/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ role: 'ADMIN', identifier: 'opd-admin', passcode: 'OPD2027' }),
-      });
-      if (!loginRes.ok) throw new Error('Admin auth failed');
-      const loginData = await loginRes.json();
+      if (!staffSession?.access_token) {
+        throw new Error('Sign in as Hospital/Doctor first.');
+      }
       const created = await bookWalkInToken({
-        accessToken: loginData.access_token,
-        hospitalId: 'h1',
-        doctorId: 'd1',
+        accessToken: staffSession.access_token,
+        hospitalId: staffSession.hospital_id || hospitalId,
+        doctorId: staffSession.doctor_id || doctorId,
         patientName: trimmedName,
         phone: walkInPhone.trim() || undefined,
       });

@@ -128,3 +128,37 @@ export async function bookWalkInToken(params: {
   }
   return res.json();
 }
+
+export async function loginHospitalStaff(params: {
+  identifier: string;
+  passcode: string;
+  hospitalId?: string;
+  doctorId?: string;
+}) {
+  const baseUrl =
+    (typeof getApiBaseUrl === "function" ? getApiBaseUrl() : null) ||
+    process.env.EXPO_PUBLIC_API_URL ||
+    "http://192.168.1.22:8000";
+  const res = await fetch(`${baseUrl}/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      role: "ADMIN",
+      identifier: params.identifier.trim() || "opd-admin",
+      passcode: params.passcode,
+      hospital_id: (params.hospitalId || "h1").trim(),
+      doctor_id: (params.doctorId || "d1").trim(),
+    }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err?.detail ?? "Hospital/Doctor login failed");
+  }
+  return res.json() as Promise<{
+    access_token: string;
+    role: string;
+    subject: string;
+    hospital_id: string;
+    doctor_id: string;
+  }>;
+}

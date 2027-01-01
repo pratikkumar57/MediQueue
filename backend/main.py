@@ -30,6 +30,8 @@ class LoginRequest(BaseModel):
     role: str = "PATIENT"
     identifier: str = "patient"
     passcode: str | None = None
+    hospital_id: str = "h1"
+    doctor_id: str = "d1"
 
 
 class WalkInTokenRequest(BaseModel):
@@ -71,6 +73,8 @@ def auth_login(payload: LoginRequest) -> dict[str, Any]:
         "token_type": "bearer",
         "role": role,
         "subject": subject,
+        "hospital_id": payload.hospital_id.strip() or "h1",
+        "doctor_id": payload.doctor_id.strip() or "d1",
     }
 
 
