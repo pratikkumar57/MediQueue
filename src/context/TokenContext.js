@@ -1,4 +1,4 @@
-﻿import React, {
+import React, {
   createContext,
   useCallback,
   useContext,
@@ -10,7 +10,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const STORAGE_KEY = '@mediqueue_tokens_v1';
 
-const DEFAULT_API_BASE = 'http://10.169.232.242:8000';
+const DEFAULT_API_BASE = 'http://192.168.1.22:8000';
 
 const getApiBase = () => {
   const raw = process.env.EXPO_PUBLIC_API_URL || DEFAULT_API_BASE;
