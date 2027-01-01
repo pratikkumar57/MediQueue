@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
+import * as Location from 'expo-location';
 import { router } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ScrollView,
   StyleSheet,
@@ -32,6 +33,28 @@ const SPECIALTY_ALIASES: Record<string, string[]> = {
   'General Medicine': ['general medicine', 'general opd', 'fever', 'physician'],
 };
 
+type Coords = { latitude: number; longitude: number };
+
+function extractHospitalCoords(hospital: any): Coords | null {
+  const lat = Number(hospital?.latitude ?? hospital?.lat ?? hospital?.coords?.latitude);
+  const lng = Number(hospital?.longitude ?? hospital?.lng ?? hospital?.coords?.longitude);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  return { latitude: lat, longitude: lng };
+}
+
+function getDistanceKm(from: Coords, to: Coords): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const earthRadiusKm = 6371;
+  const dLat = toRad(to.latitude - from.latitude);
+  const dLon = toRad(to.longitude - from.longitude);
+  const haversine =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(from.latitude)) *
+      Math.cos(toRad(to.latitude)) *
+      Math.sin(dLon / 2) ** 2;
+  return earthRadiusKm * 2 * Math.atan2(Math.sqrt(haversine), Math.sqrt(1 - haversine));
+}
+
 function matchesSpecialty(hospital: any, selectedSpecialty: string): boolean {
   if (selectedSpecialty === 'All') return true;
   const aliases = SPECIALTY_ALIASES[selectedSpecialty] ?? [selectedSpecialty.toLowerCase()];
@@ -57,48 +80,96 @@ export default function SearchScreen() {
   const [selectedType, setSelectedType] = useState<string>('All');
   const [selectedState, setSelectedState] = useState<string>('All');
   const [selectedSpecialty, setSelectedSpecialty] = useState<string>('All');
+  const [userCoords, setUserCoords] = useState<Coords | null>(null);
+  const [sortByNearest, setSortByNearest] = useState<boolean>(true);
+
+  useEffect(() => {
+    let active = true;
+
+    (async () => {
+      try {
+        const permission = await Location.requestForegroundPermissionsAsync();
+        if (permission.status !== 'granted' || !active) return;
+
+        const current = await Location.getCurrentPositionAsync({
+          accuracy: Location.Accuracy.Balanced,
+        });
+        if (!active) return;
+
+        setUserCoords({
+          latitude: current.coords.latitude,
+          longitude: current.coords.longitude,
+        });
+      } catch {
+        // Fallback silently to default hospital order on web/denied GPS.
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const filteredHospitals = useMemo(() => {
     const q = query.trim().toLowerCase();
 
-    return (HOSPITALS as any[]).filter((hospital) => {
-      const typeMatch =
-        selectedType === 'All' ||
-        String(hospital?.type ?? 'Private').toLowerCase() === selectedType.toLowerCase();
+    const matches = (HOSPITALS as any[])
+      .filter((hospital) => {
+        const typeMatch =
+          selectedType === 'All' ||
+          String(hospital?.type ?? 'Private').toLowerCase() === selectedType.toLowerCase();
 
-      const stateMatch =
-        selectedState === 'All' ||
-        String(hospital?.state ?? '').toLowerCase() === selectedState.toLowerCase();
+        const stateMatch =
+          selectedState === 'All' ||
+          String(hospital?.state ?? '').toLowerCase() === selectedState.toLowerCase();
 
-      const specialtyMatch = matchesSpecialty(hospital, selectedSpecialty);
+        const specialtyMatch = matchesSpecialty(hospital, selectedSpecialty);
 
-      if (!typeMatch || !stateMatch || !specialtyMatch) return false;
-      if (!q) return true;
+        if (!typeMatch || !stateMatch || !specialtyMatch) return false;
+        if (!q) return true;
 
-      const haystack = [
-        hospital?.name,
-        hospital?.area,
-        hospital?.city,
-        hospital?.state,
-        hospital?.address,
-        hospital?.type,
-        ...(hospital?.specialties ?? []),
-        ...(hospital?.departments ?? []),
-        ...((hospital?.doctors ?? []).flatMap((d: any) => [d?.name, d?.specialty])),
-      ]
-        .filter(Boolean)
-        .join(' ')
-        .toLowerCase();
+        const haystack = [
+          hospital?.name,
+          hospital?.area,
+          hospital?.city,
+          hospital?.state,
+          hospital?.address,
+          hospital?.type,
+          ...(hospital?.specialties ?? []),
+          ...(hospital?.departments ?? []),
+          ...((hospital?.doctors ?? []).flatMap((d: any) => [d?.name, d?.specialty])),
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
 
-      return haystack.includes(q);
-    });
-  }, [query, selectedType, selectedState, selectedSpecialty]);
+        return haystack.includes(q);
+      })
+      .map((hospital) => {
+        const coords = extractHospitalCoords(hospital);
+        const distanceKm =
+          userCoords && coords ? getDistanceKm(userCoords, coords) : null;
+        return { hospital, distanceKm };
+      });
+
+    if (sortByNearest && userCoords) {
+      matches.sort((a, b) => {
+        const da = a.distanceKm ?? Number.POSITIVE_INFINITY;
+        const db = b.distanceKm ?? Number.POSITIVE_INFINITY;
+        if (da !== db) return da - db;
+        return String(a.hospital?.name ?? '').localeCompare(String(b.hospital?.name ?? ''));
+      });
+    }
+
+    return matches;
+  }, [query, selectedType, selectedState, selectedSpecialty, userCoords, sortByNearest]);
 
   const clearFilters = () => {
     setQuery('');
     setSelectedType('All');
     setSelectedState('All');
     setSelectedSpecialty('All');
+    setSortByNearest(true);
   };
 
   return (
@@ -109,7 +180,11 @@ export default function SearchScreen() {
             <Text style={styles.heading}>Find Hospitals</Text>
             <Text style={styles.subheading}>Search by area, Govt/Private, or specialist</Text>
           </View>
-          {(query || selectedType !== 'All' || selectedState !== 'All' || selectedSpecialty !== 'All') ? (
+          {(query ||
+            selectedType !== 'All' ||
+            selectedState !== 'All' ||
+            selectedSpecialty !== 'All' ||
+            !sortByNearest) ? (
             <TouchableOpacity style={styles.resetBtn} onPress={clearFilters}>
               <Text style={styles.resetText}>Reset</Text>
             </TouchableOpacity>
@@ -180,9 +255,27 @@ export default function SearchScreen() {
           })}
         </ScrollView>
 
-        <Text style={styles.resultCount}>
-          {filteredHospitals.length} {filteredHospitals.length === 1 ? 'hospital' : 'hospitals'} found
-        </Text>
+        <View style={styles.metaBar}>
+          <Text style={styles.resultCount}>
+            {filteredHospitals.length}{' '}
+            {filteredHospitals.length === 1 ? 'hospital' : 'hospitals'} found
+          </Text>
+          {userCoords ? (
+            <TouchableOpacity
+              style={[styles.sortChip, sortByNearest && styles.sortChipActive]}
+              onPress={() => setSortByNearest((prev) => !prev)}
+            >
+              <Ionicons
+                name="navigate-outline"
+                size={13}
+                color={sortByNearest ? '#FFFFFF' : '#374151'}
+              />
+              <Text style={[styles.sortChipText, sortByNearest && styles.sortChipTextActive]}>
+                Nearest First
+              </Text>
+            </TouchableOpacity>
+          ) : null}
+        </View>
 
         {filteredHospitals.length === 0 ? (
           <View style={styles.emptyCard}>
@@ -191,7 +284,7 @@ export default function SearchScreen() {
             <Text style={styles.emptySub}>Try clearing a specialty or switching Govt/Private.</Text>
           </View>
         ) : (
-          filteredHospitals.map((hospital) => (
+          filteredHospitals.map(({ hospital, distanceKm }) => (
             <TouchableOpacity
               key={String(hospital.id)}
               style={styles.card}
@@ -209,8 +302,20 @@ export default function SearchScreen() {
                 <Text style={styles.cardTitle} numberOfLines={1}>
                   {hospital.name}
                 </Text>
-                <View style={[styles.badge, hospital.type === 'Govt' ? styles.badgeGovt : styles.badgePrivate]}>
-                  <Text style={styles.badgeText}>{hospital.type ?? 'Private'}</Text>
+                <View style={styles.badgeGroup}>
+                  {distanceKm !== null ? (
+                    <View style={styles.distanceBadge}>
+                      <Text style={styles.distanceText}>{distanceKm.toFixed(1)} km</Text>
+                    </View>
+                  ) : null}
+                  <View
+                    style={[
+                      styles.badge,
+                      hospital.type === 'Govt' ? styles.badgeGovt : styles.badgePrivate,
+                    ]}
+                  >
+                    <Text style={styles.badgeText}>{hospital.type ?? 'Private'}</Text>
+                  </View>
                 </View>
               </View>
 
@@ -244,10 +349,20 @@ export default function SearchScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background ?? '#FFFFFF' },
   content: { padding: spacing?.md ?? 16, paddingBottom: 32 },
-  headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
+  headerRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
   heading: { fontSize: 22, fontWeight: '700', color: colors.text ?? '#111827' },
   subheading: { fontSize: 13, color: '#6B7280', marginTop: 2 },
-  resetBtn: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, backgroundColor: '#F3F4F6' },
+  resetBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: '#F3F4F6',
+  },
   resetText: { fontSize: 12, fontWeight: '600', color: '#374151' },
   searchBox: {
     flexDirection: 'row',
@@ -274,10 +389,36 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     marginRight: 8,
   },
-  chipActive: { backgroundColor: colors.primary ?? '#0F766E', borderColor: colors.primary ?? '#0F766E' },
+  chipActive: {
+    backgroundColor: colors.primary ?? '#0F766E',
+    borderColor: colors.primary ?? '#0F766E',
+  },
   chipText: { fontSize: 12, fontWeight: '600', color: '#374151' },
   chipTextActive: { color: '#FFFFFF' },
-  resultCount: { fontSize: 12, color: '#6B7280', marginBottom: 10, fontWeight: '500' },
+  metaBar: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 10,
+  },
+  resultCount: { fontSize: 12, color: '#6B7280', fontWeight: '500' },
+  sortChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: '#D1D5DB',
+    backgroundColor: '#FFFFFF',
+  },
+  sortChipActive: {
+    backgroundColor: colors.primary ?? '#0F766E',
+    borderColor: colors.primary ?? '#0F766E',
+  },
+  sortChipText: { fontSize: 11, fontWeight: '600', color: '#374151' },
+  sortChipTextActive: { color: '#FFFFFF' },
   emptyCard: {
     alignItems: 'center',
     padding: 28,
@@ -299,13 +440,26 @@ const styles = StyleSheet.create({
   },
   cardTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
   cardTitle: { flex: 1, fontSize: 16, fontWeight: '700', color: '#111827' },
+  badgeGroup: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  distanceBadge: {
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 6,
+    backgroundColor: '#EEF2FF',
+  },
+  distanceText: { fontSize: 11, fontWeight: '700', color: '#3730A3' },
   badge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 },
   badgeGovt: { backgroundColor: '#FEF3C7' },
   badgePrivate: { backgroundColor: '#CCFBF1' },
   badgeText: { fontSize: 11, fontWeight: '700', color: '#111827' },
   cardMeta: { fontSize: 12, color: '#6B7280', marginTop: 4 },
   specRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 },
-  specTag: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, backgroundColor: '#F3F4F6' },
+  specTag: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    backgroundColor: '#F3F4F6',
+  },
   specTagText: { fontSize: 11, color: '#374151', fontWeight: '500' },
   cardFooter: {
     flexDirection: 'row',
