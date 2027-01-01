@@ -1,0 +1,32 @@
+CREATE TABLE IF NOT EXISTS hospitals (
+    id VARCHAR(32) PRIMARY KEY,
+    name VARCHAR(160) NOT NULL,
+    state VARCHAR(80) NOT NULL,
+    city VARCHAR(80) NOT NULL,
+    address VARCHAR(255) NOT NULL,
+    partner_verified BOOLEAN NOT NULL DEFAULT TRUE,
+    rating NUMERIC(2,1) NOT NULL DEFAULT 4.5
+);
+
+CREATE TABLE IF NOT EXISTS doctors (
+    id VARCHAR(32) PRIMARY KEY,
+    hospital_id VARCHAR(32) NOT NULL REFERENCES hospitals(id) ON DELETE CASCADE,
+    name VARCHAR(120) NOT NULL,
+    specialty VARCHAR(100) NOT NULL,
+    room VARCHAR(32) NOT NULL,
+    fee INTEGER NOT NULL,
+    avg_mins INTEGER NOT NULL DEFAULT 8,
+    current_token INTEGER NOT NULL DEFAULT 0,
+    queue_ahead INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS tokens (
+    id VARCHAR(32) PRIMARY KEY,
+    code VARCHAR(32) NOT NULL,
+    hospital_id VARCHAR(32) NOT NULL REFERENCES hospitals(id),
+    doctor_id VARCHAR(32) NOT NULL REFERENCES doctors(id),
+    patient_name VARCHAR(120) NOT NULL DEFAULT 'Guest Patient',
+    estimated_wait_mins INTEGER NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+    booked_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
