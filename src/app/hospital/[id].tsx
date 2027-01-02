@@ -6,6 +6,7 @@ import {
   Linking,
   Platform,
   ScrollView,
+  TextInput,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -17,6 +18,7 @@ import { HospitalMapCard } from '../../components/HospitalMapCard';
 import { useTokens } from '../../context/TokenContext';
 import { HOSPITALS } from '../../data/hospitals';
 import { colors, radius, spacing } from '../../theme/tokens';
+import { bookTokenWithIntake } from '../../services/api';
 
 type Coords = { lat: number; lng: number };
 
@@ -162,6 +164,34 @@ export default function HospitalProfileScreen() {
     }
   };
 
+  
+  const handleBookWithIntake = async (doctorId: string) => {
+    const trimmedName = patientName.trim();
+    if (!trimmedName) return;
+    if (paymentMode === 'UPI_QR' && !paymentRef.trim()) return;
+    try {
+      setSubmittingIntake(true);
+      const parsedAge = age.trim() ? Number.parseInt(age.trim(), 10) : undefined;
+      await bookTokenWithIntake({
+        hospitalId: String(id),
+        doctorId,
+        patientName: trimmedName,
+        phone: phone.trim() || undefined,
+        age: Number.isFinite(parsedAge) ? parsedAge : undefined,
+        gender: gender.trim() || undefined,
+        chiefComplaint: chiefComplaint.trim() || undefined,
+        visitType,
+        paymentMode,
+        paymentRef: paymentMode === 'UPI_QR' ? paymentRef.trim() : undefined,
+      });
+      if (typeof refreshTokens === 'function') await refreshTokens();
+      setPaymentRef('');
+      router.push('/(tabs)/tokens');
+    } finally {
+      setSubmittingIntake(false);
+    }
+  };
+
   const handleBook = async () => {
     if (!hospital || !selectedDoctor) {
       Alert.alert('Missing Selection', 'Please select a doctor before booking.');
@@ -270,7 +300,28 @@ export default function HospitalProfileScreen() {
             </TouchableOpacity>
           );
         })}
-      </ScrollView>
+      
+      <View style={{ gap: 8, marginTop: 12, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: '#E5E7EB' }}>
+        <Text style={{ fontWeight: '600', color: colors.textPrimary }}>Patient Intake & Payment</Text>
+        <TextInput value={phone} onChangeText={setPhone} placeholder='Phone number' placeholderTextColor='#9CA3AF' keyboardType='phone-pad' style={{ borderWidth: 1, borderColor: '#D1D5DB', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, color: colors.textPrimary }} />
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <TextInput value={age} onChangeText={setAge} placeholder='Age' placeholderTextColor='#9CA3AF' keyboardType='numeric' style={{ flex: 1, borderWidth: 1, borderColor: '#D1D5DB', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, color: colors.textPrimary }} />
+          <TextInput value={gender} onChangeText={setGender} placeholder='Gender (M/F/Other)' placeholderTextColor='#9CA3AF' style={{ flex: 1, borderWidth: 1, borderColor: '#D1D5DB', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, color: colors.textPrimary }} />
+        </View>
+        <TextInput value={chiefComplaint} onChangeText={setChiefComplaint} placeholder='Problem / chief complaint' placeholderTextColor='#9CA3AF' style={{ borderWidth: 1, borderColor: '#D1D5DB', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, color: colors.textPrimary }} />
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <TouchableOpacity onPress={() => setVisitType('NEW')} style={{ flex: 1, padding: 8, borderRadius: 8, borderWidth: 1, borderColor: visitType === 'NEW' ? colors.primary : '#D1D5DB' }}><Text style={{ textAlign: 'center', color: colors.textPrimary }}>New Visit</Text></TouchableOpacity>
+          <TouchableOpacity onPress={() => setVisitType('FOLLOW_UP')} style={{ flex: 1, padding: 8, borderRadius: 8, borderWidth: 1, borderColor: visitType === 'FOLLOW_UP' ? colors.primary : '#D1D5DB' }}><Text style={{ textAlign: 'center', color: colors.textPrimary }}>Follow-up</Text></TouchableOpacity>
+        </View>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <TouchableOpacity onPress={() => setPaymentMode('CASH_COUNTER')} style={{ flex: 1, padding: 8, borderRadius: 8, borderWidth: 1, borderColor: paymentMode === 'CASH_COUNTER' ? colors.primary : '#D1D5DB' }}><Text style={{ textAlign: 'center', color: colors.textPrimary }}>Pay at Counter</Text></TouchableOpacity>
+          <TouchableOpacity onPress={() => setPaymentMode('UPI_QR')} style={{ flex: 1, padding: 8, borderRadius: 8, borderWidth: 1, borderColor: paymentMode === 'UPI_QR' ? colors.primary : '#D1D5DB' }}><Text style={{ textAlign: 'center', color: colors.textPrimary }}>UPI / QR Pay</Text></TouchableOpacity>
+        </View>
+        {paymentMode === 'UPI_QR' ? (
+          <TextInput value={paymentRef} onChangeText={setPaymentRef} placeholder='Enter UPI UTR / Transaction Ref (required)' placeholderTextColor='#9CA3AF' autoCapitalize='characters' style={{ borderWidth: 1, borderColor: '#D1D5DB', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, color: colors.textPrimary }} />
+        ) : null}
+      </View>
+    </ScrollView>
 
       <View style={styles.footer}>
         <View>
