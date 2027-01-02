@@ -162,3 +162,95 @@ export async function loginHospitalStaff(params: {
     doctor_id: string;
   }>;
 }
+
+export async function updateHospitalPaymentConfig(params: {
+  accessToken: string;
+  hospitalId: string;
+  upiId?: string | null;
+  qrImageUrl?: string | null;
+  paymentModes: string[];
+  consultationFeeInr: number;
+}) {
+  const baseUrl =
+    (typeof getApiBaseUrl === "function" ? getApiBaseUrl() : null) ||
+    process.env.EXPO_PUBLIC_API_URL ||
+    "http://192.168.1.22:8000";
+  const res = await fetch(`${baseUrl}/hospitals/${encodeURIComponent(params.hospitalId)}/payment-config`, {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${params.accessToken}`,
+    },
+    body: JSON.stringify({
+      upi_id: params.upiId ?? null,
+      qr_image_url: params.qrImageUrl ?? null,
+      payment_modes: params.paymentModes,
+      consultation_fee_inr: params.consultationFeeInr,
+    }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err?.detail ?? "Failed to update payment config");
+  }
+  return res.json();
+}
+
+export async function verifyTokenPayment(params: {
+  accessToken: string;
+  tokenId: string;
+}) {
+  const baseUrl =
+    (typeof getApiBaseUrl === "function" ? getApiBaseUrl() : null) ||
+    process.env.EXPO_PUBLIC_API_URL ||
+    "http://192.168.1.22:8000";
+  const res = await fetch(`${baseUrl}/tokens/${encodeURIComponent(params.tokenId)}/verify-payment`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${params.accessToken}`,
+    },
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err?.detail ?? "Failed to verify payment");
+  }
+  return res.json();
+}
+
+export async function bookTokenWithIntake(params: {
+  hospitalId: string;
+  doctorId: string;
+  patientName: string;
+  phone?: string;
+  age?: number;
+  gender?: string;
+  chiefComplaint?: string;
+  visitType?: "NEW" | "FOLLOW_UP";
+  paymentMode?: "CASH_COUNTER" | "UPI_QR";
+  paymentRef?: string;
+}) {
+  const baseUrl =
+    (typeof getApiBaseUrl === "function" ? getApiBaseUrl() : null) ||
+    process.env.EXPO_PUBLIC_API_URL ||
+    "http://192.168.1.22:8000";
+  const res = await fetch(`${baseUrl}/tokens/book`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      hospital_id: params.hospitalId,
+      doctor_id: params.doctorId,
+      patient_name: params.patientName.trim(),
+      phone: params.phone?.trim() || null,
+      age: params.age ?? null,
+      gender: params.gender?.trim() || null,
+      chief_complaint: params.chiefComplaint?.trim() || null,
+      visit_type: params.visitType ?? "NEW",
+      payment_mode: params.paymentMode ?? "CASH_COUNTER",
+      payment_ref: params.paymentRef?.trim() || null,
+    }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err?.detail ?? "Token booking failed");
+  }
+  return res.json();
+}
