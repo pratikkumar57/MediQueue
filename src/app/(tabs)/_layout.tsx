@@ -1,8 +1,11 @@
 import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '../../theme/tokens';
+import { useLanguage } from '../../context/LanguageContext';
 
 export default function TabLayout() {
+  const { t } = useLanguage();
+
   return (
     <Tabs
       screenOptions={{
@@ -25,7 +28,7 @@ export default function TabLayout() {
       <Tabs.Screen
         name="index"
         options={{
-          title: 'Home',
+          title: t.tabHome,
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="home-outline" size={size} color={typeof color === "string" ? color : undefined} />
           ),
@@ -34,7 +37,7 @@ export default function TabLayout() {
       <Tabs.Screen
         name="search"
         options={{
-          title: 'Hospitals',
+          title: t.tabHospitals,
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="search-outline" size={size} color={typeof color === "string" ? color : undefined} />
           ),
@@ -43,7 +46,7 @@ export default function TabLayout() {
       <Tabs.Screen
         name="tokens"
         options={{
-          title: 'My Tokens',
+          title: t.tabTokens,
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="ticket-outline" size={size} color={typeof color === "string" ? color : undefined} />
           ),
@@ -52,7 +55,7 @@ export default function TabLayout() {
       <Tabs.Screen
         name="profile"
         options={{
-          title: 'Profile',
+          title: t.tabProfile,
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="person-outline" size={size} color={typeof color === "string" ? color : undefined} />
           ),

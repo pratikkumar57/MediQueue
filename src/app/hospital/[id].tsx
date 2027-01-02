@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import {
-  Alert,
+  Alert, Image,
   Linking,
   Platform,
   ScrollView,
@@ -36,6 +36,20 @@ function haversineKm(a: Coords, b: Coords): number {
 }
 
 export default function HospitalProfileScreen() {
+  const { refreshTokens } = useTokens();
+  useEffect(() => { setHydrated(true); }, []);
+  const [patientName, setPatientName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [age, setAge] = useState('');
+  const [gender, setGender] = useState('');
+  const [chiefComplaint, setChiefComplaint] = useState('');
+  const [visitType, setVisitType] = useState<'NEW' | 'FOLLOW_UP'>('NEW');
+  const [paymentMode, setPaymentMode] = useState<'CASH_COUNTER' | 'UPI_QR'>('CASH_COUNTER');
+  const [paymentRef, setPaymentRef] = useState('');
+  const [submittingIntake, setSubmittingIntake] = useState(false);
+  const [bookingError, setBookingError] = useState('');
+  const [hydrated, setHydrated] = useState(false);
+
   const { id, specialty } = useLocalSearchParams<{ id?: string; specialty?: string }>();
   const { bookToken } = useTokens() as {
     bookToken: (payload: { hospital: any; doctor: any }) => Promise<any>;
@@ -232,7 +246,13 @@ export default function HospitalProfileScreen() {
     <SafeAreaView style={styles.container}>
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.topBar}>
-          <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
+          <TouchableOpacity style={styles.backBtn} onPress={() => {
+            if (router.canGoBack()) {
+              router.back();
+            } else {
+              router.replace('/(tabs)');
+            }
+          }}>
             <Ionicons name="arrow-back" size={20} color={colors.text ?? '#111827'} />
           </TouchableOpacity>
           <View style={styles.titleWrap}>
@@ -302,23 +322,54 @@ export default function HospitalProfileScreen() {
         })}
       
       <View style={{ gap: 8, marginTop: 12, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: '#E5E7EB' }}>
-        <Text style={{ fontWeight: '600', color: colors.textPrimary }}>Patient Intake & Payment</Text>
-        <TextInput value={phone} onChangeText={setPhone} placeholder='Phone number' placeholderTextColor='#9CA3AF' keyboardType='phone-pad' style={{ borderWidth: 1, borderColor: '#D1D5DB', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, color: colors.textPrimary }} />
+        <Text style={{ fontWeight: '600', color: colors.text }}>Patient Intake & Payment</Text>
+        <TextInput value={phone} onChangeText={setPhone} placeholder='Phone number' placeholderTextColor='#9CA3AF' keyboardType='phone-pad' style={{ borderWidth: 1, borderColor: '#D1D5DB', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, color: colors.text }} />
         <View style={{ flexDirection: 'row', gap: 8 }}>
-          <TextInput value={age} onChangeText={setAge} placeholder='Age' placeholderTextColor='#9CA3AF' keyboardType='numeric' style={{ flex: 1, borderWidth: 1, borderColor: '#D1D5DB', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, color: colors.textPrimary }} />
-          <TextInput value={gender} onChangeText={setGender} placeholder='Gender (M/F/Other)' placeholderTextColor='#9CA3AF' style={{ flex: 1, borderWidth: 1, borderColor: '#D1D5DB', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, color: colors.textPrimary }} />
+          <TextInput value={age} onChangeText={setAge} placeholder='Age' placeholderTextColor='#9CA3AF' keyboardType='numeric' style={{ flex: 1, borderWidth: 1, borderColor: '#D1D5DB', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, color: colors.text }} />
+          <TextInput value={gender} onChangeText={setGender} placeholder='Gender (M/F/Other)' placeholderTextColor='#9CA3AF' style={{ flex: 1, borderWidth: 1, borderColor: '#D1D5DB', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, color: colors.text }} />
         </View>
-        <TextInput value={chiefComplaint} onChangeText={setChiefComplaint} placeholder='Problem / chief complaint' placeholderTextColor='#9CA3AF' style={{ borderWidth: 1, borderColor: '#D1D5DB', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, color: colors.textPrimary }} />
+        <TextInput value={chiefComplaint} onChangeText={setChiefComplaint} placeholder='Problem / chief complaint' placeholderTextColor='#9CA3AF' style={{ borderWidth: 1, borderColor: '#D1D5DB', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, color: colors.text }} />
         <View style={{ flexDirection: 'row', gap: 8 }}>
-          <TouchableOpacity onPress={() => setVisitType('NEW')} style={{ flex: 1, padding: 8, borderRadius: 8, borderWidth: 1, borderColor: visitType === 'NEW' ? colors.primary : '#D1D5DB' }}><Text style={{ textAlign: 'center', color: colors.textPrimary }}>New Visit</Text></TouchableOpacity>
-          <TouchableOpacity onPress={() => setVisitType('FOLLOW_UP')} style={{ flex: 1, padding: 8, borderRadius: 8, borderWidth: 1, borderColor: visitType === 'FOLLOW_UP' ? colors.primary : '#D1D5DB' }}><Text style={{ textAlign: 'center', color: colors.textPrimary }}>Follow-up</Text></TouchableOpacity>
+          <TouchableOpacity onPress={() => setVisitType('NEW')} style={{ flex: 1, padding: 8, borderRadius: 8, borderWidth: 1, borderColor: visitType === 'NEW' ? colors.primary : '#D1D5DB' }}><Text style={{ textAlign: 'center', color: colors.text }}>New Visit</Text></TouchableOpacity>
+          <TouchableOpacity onPress={() => setVisitType('FOLLOW_UP')} style={{ flex: 1, padding: 8, borderRadius: 8, borderWidth: 1, borderColor: visitType === 'FOLLOW_UP' ? colors.primary : '#D1D5DB' }}><Text style={{ textAlign: 'center', color: colors.text }}>Follow-up</Text></TouchableOpacity>
         </View>
         <View style={{ flexDirection: 'row', gap: 8 }}>
-          <TouchableOpacity onPress={() => setPaymentMode('CASH_COUNTER')} style={{ flex: 1, padding: 8, borderRadius: 8, borderWidth: 1, borderColor: paymentMode === 'CASH_COUNTER' ? colors.primary : '#D1D5DB' }}><Text style={{ textAlign: 'center', color: colors.textPrimary }}>Pay at Counter</Text></TouchableOpacity>
-          <TouchableOpacity onPress={() => setPaymentMode('UPI_QR')} style={{ flex: 1, padding: 8, borderRadius: 8, borderWidth: 1, borderColor: paymentMode === 'UPI_QR' ? colors.primary : '#D1D5DB' }}><Text style={{ textAlign: 'center', color: colors.textPrimary }}>UPI / QR Pay</Text></TouchableOpacity>
+          <TouchableOpacity onPress={() => setPaymentMode('CASH_COUNTER')} style={{ flex: 1, padding: 8, borderRadius: 8, borderWidth: 1, borderColor: paymentMode === 'CASH_COUNTER' ? colors.primary : '#D1D5DB' }}><Text style={{ textAlign: 'center', color: colors.text }}>Pay at Counter</Text></TouchableOpacity>
+          <TouchableOpacity onPress={() => setPaymentMode('UPI_QR')} style={{ flex: 1, padding: 8, borderRadius: 8, borderWidth: 1, borderColor: paymentMode === 'UPI_QR' ? colors.primary : '#D1D5DB' }}><Text style={{ textAlign: 'center', color: colors.text }}>UPI / QR Pay</Text></TouchableOpacity>
+        </View>
+        {paymentMode === 'UPI_QR' && (hospital?.upi_id || hospital?.qr_image_url) ? (
+          <View style={{ backgroundColor: '#F8FAFC', borderColor: '#CBD5E1', borderWidth: 1, borderRadius: 10, padding: 12, marginTop: 10, alignItems: 'center', gap: 8 }}>
+            {hospital?.qr_image_url ? (
+              <Image
+                source={{ uri: String(hospital.qr_image_url) }}
+                style={{ width: 160, height: 160, borderRadius: 8, backgroundColor: '#FFFFFF' }}
+                resizeMode="contain"
+              />
+            ) : null}
+            {hospital?.upi_id ? (
+              <TouchableOpacity
+                onPress={async () => {
+                  const upi = String(hospital.upi_id);
+                  if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
+                    await navigator.clipboard.writeText(upi);
+                    Alert.alert('Copied', `UPI ID copied: ${upi}`);
+                  } else {
+                    Alert.alert('UPI ID', upi);
+                  }
+                }}
+                style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8, borderWidth: 1, borderColor: colors.primary, backgroundColor: '#EFF6FF' }}
+              >
+                <Text style={{ color: colors.primary, fontWeight: '600', fontSize: 13 }}>
+                  UPI: {hospital.upi_id} (Tap to copy)
+                </Text>
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        ) : null}
+        <View style={{ display: 'none' }}>
         </View>
         {paymentMode === 'UPI_QR' ? (
-          <TextInput value={paymentRef} onChangeText={setPaymentRef} placeholder='Enter UPI UTR / Transaction Ref (required)' placeholderTextColor='#9CA3AF' autoCapitalize='characters' style={{ borderWidth: 1, borderColor: '#D1D5DB', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, color: colors.textPrimary }} />
+          <TextInput value={paymentRef} onChangeText={setPaymentRef} placeholder='Enter UPI UTR / Transaction Ref (required)' placeholderTextColor='#9CA3AF' autoCapitalize='characters' style={{ borderWidth: 1, borderColor: '#D1D5DB', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, color: colors.text }} />
         ) : null}
       </View>
     </ScrollView>
@@ -328,13 +379,25 @@ export default function HospitalProfileScreen() {
           <Text style={styles.footerLabel}>Selected Doctor</Text>
           <Text style={styles.footerDoc}>{selectedDoctor?.name ?? 'None'}</Text>
         </View>
+        {bookingError ? (
+          <View style={{ backgroundColor: '#FEE2E2', borderColor: '#EF4444', borderWidth: 1, borderRadius: 10, padding: 10, marginBottom: 10 }}>
+            <Text style={{ color: '#991B1B', fontSize: 13 }}>{bookingError}</Text>
+          </View>
+        ) : null}
         <TouchableOpacity
           style={[styles.bookBtn, booking && styles.bookBtnDisabled]}
-          onPress={handleBook}
-          disabled={booking}
+          onPress={() => {
+            setBookingError('');
+            if (!selectedDoctor) {
+              setBookingError('Please select a doctor before booking.');
+              return;
+            }
+            handleBookWithIntake(selectedDoctor.id);
+          }}
+          disabled={booking || submittingIntake}
         >
           <Ionicons name="ticket-outline" size={18} color="#FFFFFF" />
-          <Text style={styles.bookBtnText}>{booking ? 'Booking...' : 'Book Token'}</Text>
+          <Text style={styles.bookBtnText}>{(booking || submittingIntake) ? 'Booking...' : 'Book Token'}</Text>
         </TouchableOpacity>
       </View>
     </SafeAreaView>

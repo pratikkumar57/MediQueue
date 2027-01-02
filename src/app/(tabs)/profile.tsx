@@ -12,7 +12,10 @@ import {
 } from 'react-native';
 import { useTokens } from '../../context/TokenContext';
 import { useTheme } from '../../context/ThemeContext';
-import { bookWalkInToken, loginHospitalStaff, updateHospitalPaymentConfig } from '../../services/api';
+import { bookWalkInToken, callNextTokenApi, fetchTokens, loginHospitalStaff, updateHospitalPaymentConfig, verifyTokenPayment } from '../../services/api';
+import { router } from 'expo-router';
+import { notifyPaymentStatus } from '../../services/notifications';
+import { useLanguage } from '../../context/LanguageContext';
 
 const THEME_OPTIONS = [
   { key: 'light' as const, label: 'Light' },
@@ -54,6 +57,11 @@ export default function ProfileScreen() {
   const [qrImageUrl, setQrImageUrl] = useState('');
   const [feeInr, setFeeInr] = useState('300');
   const [savingPayConfig, setSavingPayConfig] = useState(false);
+  const [staffTokens, setStaffTokens] = useState<any[]>([]);
+  const [loadingQueue, setLoadingQueue] = useState(false);
+  const [busyTokenId, setBusyTokenId] = useState<string | null>(null);
+  const [callingNext, setCallingNext] = useState(false);
+  const { lang: appLang, toggleLang, t } = useLanguage();
 
   useEffect(() => {
     checkHealth();
@@ -177,6 +185,70 @@ export default function ProfileScreen() {
       const msg = error instanceof Error ? error.message : 'Refresh failed';
       setActionStatus({ text: msg, isError: true });
       notify('Refresh Failed', msg);
+    }
+  };
+
+  const loadStaffQueue = async () => {
+    setLoadingQueue(true);
+    try {
+      const list = await fetchTokens();
+      const targetHospital = staffSession?.hospital_id || hospitalId;
+      const filtered = Array.isArray(list)
+        ? list.filter((t: any) => !targetHospital || String(t?.hospital_id ?? t?.hospitalId ?? targetHospital) === String(targetHospital))
+        : [];
+      setStaffTokens(filtered);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Failed to load queue';
+      setActionStatus({ text: msg, isError: true });
+    } finally {
+      setLoadingQueue(false);
+    }
+  };
+
+  const handleVerifyPayment = async (token: any, status: 'VERIFIED' | 'REJECTED') => {
+    if (!staffSession?.access_token) {
+      setActionStatus({ text: 'Sign in as Hospital/Doctor first.', isError: true });
+      return;
+    }
+    const tokenId = String(token?.id ?? '');
+    if (!tokenId) return;
+    setBusyTokenId(tokenId);
+    setActionStatus(null);
+    try {
+      await verifyTokenPayment({
+        accessToken: staffSession.access_token,
+        tokenId,
+      });
+      setActionStatus({ text: `Token ${token?.code ?? tokenId} marked ${status}.`, isError: false });
+      notifyPaymentStatus(String(token?.code ?? tokenId), status).catch(() => {});
+      await loadStaffQueue();
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Payment verification failed';
+      setActionStatus({ text: msg, isError: true });
+    } finally {
+      setBusyTokenId(null);
+    }
+  };
+
+  const handleCallNextPatient = async () => {
+    if (!staffSession?.access_token) {
+      setActionStatus({ text: 'Sign in as Hospital/Doctor first.', isError: true });
+      return;
+    }
+    const targetHospital = staffSession.hospital_id || hospitalId;
+    const targetDoctor = staffSession.doctor_id || doctorId;
+    setCallingNext(true);
+    setActionStatus(null);
+    try {
+      const res: any = await callNextTokenApi(targetHospital, targetDoctor);
+      const nextCode = res?.current_token?.code ?? res?.token?.code ?? 'advanced';
+      setActionStatus({ text: `Queue updated (${nextCode}).`, isError: false });
+      await loadStaffQueue();
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Failed to call next patient';
+      setActionStatus({ text: msg, isError: true });
+    } finally {
+      setCallingNext(false);
     }
   };
 
@@ -307,9 +379,127 @@ export default function ProfileScreen() {
         ) : null}
       </View>
     
+      <View style={{ marginTop: 14, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: '#E5E7EB', backgroundColor: '#FFFFFF', flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+        <Text style={{ fontWeight: '700', color: '#0F172A', fontSize: 13 }}>
+          {appLang === 'en' ? 'Language: English' : 'भाषा: हिंदी'}
+        </Text>
+        <Pressable
+          onPress={toggleLang}
+          style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8, backgroundColor: '#EFF6FF', borderWidth: 1, borderColor: '#BFDBFE' }}
+        >
+          <Text style={{ fontSize: 12, fontWeight: '700', color: '#1D4ED8' }}>
+            {appLang === 'en' ? 'हिंदी में देखें' : 'Switch to English'}
+          </Text>
+        </Pressable>
+      </View>
+
+      {staffSession ? (() => {
+        const total = staffTokens.length;
+        const served = staffTokens.filter((t: any) => String(t?.status ?? '').toUpperCase() === 'SERVED').length;
+        const pendingUpi = staffTokens.filter((t: any) => {
+          const ps = String(t?.payment_status ?? t?.paymentStatus ?? '').toUpperCase();
+          return ps === 'PENDING' || ps === 'SUBMITTED';
+        }).length;
+        const waiting = staffTokens.filter((t: any) => String(t?.status ?? '').toUpperCase() === 'WAITING').length;
+        const avgWait = waiting > 0 ? Math.round((waiting * 6) / 2) : 0;
+
+        return (
+          <View style={{ marginTop: 14, padding: 14, borderRadius: 12, borderWidth: 1, borderColor: '#CBD5E1', backgroundColor: '#F8FAFC', gap: 10 }}>
+            <Text style={{ fontWeight: '700', color: '#0F172A', fontSize: 14 }}>
+              {appLang === 'en' ? "Today's Hospital Analytics" : 'आज का हॉस्पिटल एनालिटिक्स'}
+            </Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              <View style={{ flex: 1, minWidth: '45%', padding: 10, borderRadius: 10, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0' }}>
+                <Text style={{ fontSize: 11, color: '#64748B' }}>{appLang === 'en' ? 'Total Tokens' : 'कुल टोकन'}</Text>
+                <Text style={{ fontSize: 18, fontWeight: '700', color: '#0F172A' }}>{total}</Text>
+              </View>
+              <View style={{ flex: 1, minWidth: '45%', padding: 10, borderRadius: 10, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0' }}>
+                <Text style={{ fontSize: 11, color: '#64748B' }}>{appLang === 'en' ? 'Served' : 'पूर्ण'}</Text>
+                <Text style={{ fontSize: 18, fontWeight: '700', color: '#16A34A' }}>{served}</Text>
+              </View>
+              <View style={{ flex: 1, minWidth: '45%', padding: 10, borderRadius: 10, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0' }}>
+                <Text style={{ fontSize: 11, color: '#64748B' }}>{appLang === 'en' ? 'Pending UPI' : '??????? UPI'}</Text>
+                <Text style={{ fontSize: 18, fontWeight: '700', color: '#D97706' }}>{pendingUpi}</Text>
+              </View>
+              <View style={{ flex: 1, minWidth: '45%', padding: 10, borderRadius: 10, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0' }}>
+                <Text style={{ fontSize: 11, color: '#64748B' }}>{appLang === 'en' ? 'Avg Wait' : 'औसत प्रतीक्षा'}</Text>
+                <Text style={{ fontSize: 18, fontWeight: '700', color: '#2563EB' }}>~{avgWait} min</Text>
+              </View>
+            </View>
+          </View>
+        );
+      })() : null}
+
+      {staffSession ? (
+        <View style={{ marginTop: 16, padding: 14, borderRadius: 12, borderWidth: 1, borderColor: '#E5E7EB', backgroundColor: '#FFFFFF', gap: 10 }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+            <Text style={[styles.sectionTitle, { color: colors.textPrimary, fontSize: 15 }]}>Staff Queue & UPI Verification</Text>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <Pressable
+                onPress={loadStaffQueue}
+                disabled={loadingQueue}
+                style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, borderWidth: 1, borderColor: '#CBD5E1' }}
+              >
+                <Text style={{ fontSize: 12, fontWeight: '600', color: '#0F172A' }}>{loadingQueue ? 'Loading...' : 'Refresh'}</Text>
+              </Pressable>
+              <Pressable
+                onPress={handleCallNextPatient}
+                disabled={callingNext}
+                style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, backgroundColor: colors.primary }}
+              >
+                <Text style={{ fontSize: 12, fontWeight: '600', color: '#FFFFFF' }}>{callingNext ? 'Calling...' : 'Next Patient'}</Text>
+              </Pressable>
+            </View>
+          </View>
+          {staffTokens.length === 0 ? (
+            <Text style={[styles.meta, { color: colors.textSecondary }]}>Tap Refresh to load hospital tokens for verification.</Text>
+          ) : (
+            staffTokens.slice(0, 8).map((tok: any, idx: number) => {
+              const id = String(tok?.id ?? idx);
+              const payStatus = String(tok?.payment_status ?? tok?.paymentStatus ?? 'PENDING').toUpperCase();
+              const ref = tok?.payment_ref ?? tok?.paymentRef ?? 'No UTR';
+              return (
+                <View key={id} style={{ padding: 10, borderRadius: 10, borderWidth: 1, borderColor: '#F1F5F9', backgroundColor: '#F8FAFC', gap: 6 }}>
+                  <Text style={{ fontWeight: '700', color: '#0F172A', fontSize: 13 }}>
+                    {tok?.code ?? id} ? {String(tok?.status ?? 'WAITING').toUpperCase()} ? Pay: {payStatus}
+                  </Text>
+                  <Text style={{ color: '#475569', fontSize: 12 }}>
+                    {tok?.patient_name ?? 'Patient'} ? Ref: {ref}
+                  </Text>
+                  <View style={{ flexDirection: 'row', gap: 8 }}>
+                    <Pressable
+                      disabled={busyTokenId === id}
+                      onPress={() => handleVerifyPayment(tok, 'VERIFIED')}
+                      style={{ paddingHorizontal: 10, paddingVertical: 5, borderRadius: 6, backgroundColor: '#16A34A' }}
+                    >
+                      <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '600' }}>{t.verifyUpi}</Text>
+                    </Pressable>
+                    <Pressable
+                      disabled={busyTokenId === id}
+                      onPress={() => handleVerifyPayment(tok, 'REJECTED')}
+                      style={{ paddingHorizontal: 10, paddingVertical: 5, borderRadius: 6, backgroundColor: '#DC2626' }}
+                    >
+                      <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '600' }}>{t.reject}</Text>
+                    </Pressable>
+                  </View>
+                </View>
+              );
+            })
+          )}
+        </View>
+      ) : null}
+
+      <Pressable
+        onPress={() => router.push('/prescriptions')}
+        style={{ marginTop: 16, padding: 14, borderRadius: 12, borderWidth: 1, borderColor: '#BFDBFE', backgroundColor: '#EFF6FF' }}
+      >
+        <Text style={{ fontWeight: '700', color: '#1D4ED8', fontSize: 14 }}>{t.prescriptionVault}</Text>
+        <Text style={{ color: '#1E40AF', fontSize: 12, marginTop: 2 }}>{t.prescriptionVaultSub}</Text>
+      </Pressable>
+
       <View style={{ marginTop: 18, padding: 14, borderRadius: 12, borderWidth: 1, borderColor: '#E5E7EB', gap: 4 }}>
-        <Text style={[styles.sectionTitle, { color: colors.textPrimary, fontSize: 15 }]}>About MediQueue</Text>
-        <Text style={[styles.meta, { color: colors.textSecondary }]}>Built by Pratik Kumar ? MediQueue v1.0</Text>
+        <Text style={[styles.sectionTitle, { color: colors.textPrimary, fontSize: 15 }]}>{t.aboutTitle}</Text>
+        <Text style={[styles.meta, { color: colors.textSecondary }]}>Built by Pratik Kumar · MediQueue v1.0</Text>
         <Text style={[styles.meta, { color: colors.textSecondary }]}>OPD token management, walk-in integration, and UPI/QR payment workflows.</Text>
       </View>
     </ScrollView>

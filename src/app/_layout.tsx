@@ -3,6 +3,7 @@ import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { TokenProvider } from '../context/TokenContext';
 import { ThemeProvider, useTheme } from '../context/ThemeContext';
+import { LanguageProvider } from '../context/LanguageContext';
 
 function RootNavigator() {
   const { isDark, colors } = useTheme();
@@ -19,9 +20,11 @@ function RootNavigator() {
 export default function RootLayout() {
   return (
     <ThemeProvider>
+      <LanguageProvider>
       <TokenProvider>
         <RootNavigator />
       </TokenProvider>
+    </LanguageProvider>
     </ThemeProvider>
   );
 }

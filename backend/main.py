@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from db import get_db_connection, is_db_configured
+from prescriptions import router as prescriptions_router
 from security_and_geo import (
     get_admin_passcode,
     HOSPITAL_LOCATIONS,
@@ -370,3 +371,5 @@ def verify_token_payment(
         if not row:
             raise HTTPException(status_code=404, detail="Token not found")
         return dict(row)
+
+app.include_router(prescriptions_router)
