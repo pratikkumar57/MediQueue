@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 import { useTokens } from '../../context/TokenContext';
 import { useTheme } from '../../context/ThemeContext';
-import { bookWalkInToken, loginHospitalStaff } from '../../services/api';
+import { bookWalkInToken, loginHospitalStaff, updateHospitalPaymentConfig } from '../../services/api';
 
 const THEME_OPTIONS = [
   { key: 'light' as const, label: 'Light' },
@@ -50,6 +50,10 @@ export default function ProfileScreen() {
   const [doctorId, setDoctorId] = useState('d1');
   const [signingIn, setSigningIn] = useState(false);
   const [staffSession, setStaffSession] = useState<{ access_token: string; subject: string; hospital_id: string; doctor_id: string } | null>(null);
+  const [upiId, setUpiId] = useState('');
+  const [qrImageUrl, setQrImageUrl] = useState('');
+  const [feeInr, setFeeInr] = useState('300');
+  const [savingPayConfig, setSavingPayConfig] = useState(false);
 
   useEffect(() => {
     checkHealth();
@@ -73,6 +77,35 @@ export default function ProfileScreen() {
 
   
   
+  
+  const handleSavePaymentConfig = async () => {
+    if (!staffSession?.access_token) {
+      setActionStatus({ text: 'Sign in as Hospital/Doctor first.', isError: true });
+      return;
+    }
+    try {
+      setSavingPayConfig(true);
+      setActionStatus(null);
+      const parsedFee = Math.max(0, Number.parseInt(feeInr || '0', 10) || 0);
+      const modes = upiId.trim() || qrImageUrl.trim() ? ['UPI_QR', 'CASH_COUNTER'] : ['CASH_COUNTER'];
+      await updateHospitalPaymentConfig({
+        accessToken: staffSession.access_token,
+        hospitalId: staffSession.hospital_id || hospitalId,
+        upiId: upiId.trim() || null,
+        qrImageUrl: qrImageUrl.trim() || null,
+        paymentModes: modes,
+        consultationFeeInr: parsedFee,
+      });
+      setActionStatus({ text: `Payment config saved (${modes.join(', ')} ? ?${parsedFee}).`, isError: false });
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Failed to save payment config';
+      setActionStatus({ text: msg, isError: true });
+      notify('Payment Config Failed', msg);
+    } finally {
+      setSavingPayConfig(false);
+    }
+  };
+
   const handleStaffLogin = async () => {
     if (!staffPasscode.trim()) {
       setActionStatus({ text: 'Enter hospital/doctor passcode.', isError: true });
@@ -272,6 +305,12 @@ export default function ProfileScreen() {
             {actionStatus.text}
           </Text>
         ) : null}
+      </View>
+    
+      <View style={{ marginTop: 18, padding: 14, borderRadius: 12, borderWidth: 1, borderColor: '#E5E7EB', gap: 4 }}>
+        <Text style={[styles.sectionTitle, { color: colors.textPrimary, fontSize: 15 }]}>About MediQueue</Text>
+        <Text style={[styles.meta, { color: colors.textSecondary }]}>Built by Pratik Kumar ? MediQueue v1.0</Text>
+        <Text style={[styles.meta, { color: colors.textSecondary }]}>OPD token management, walk-in integration, and UPI/QR payment workflows.</Text>
       </View>
     </ScrollView>
   );
