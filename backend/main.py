@@ -44,6 +44,13 @@ class BookTokenRequest(BaseModel):
     hospital_id: str
     doctor_id: str
     patient_name: str
+    phone: str | None = None
+    age: int | None = None
+    gender: str | None = None
+    chief_complaint: str | None = None
+    visit_type: str = "NEW"
+    payment_mode: str = "CASH_COUNTER"
+    payment_ref: str | None = None
 
 
 @app.get("/health")
@@ -135,7 +142,16 @@ def list_tokens(hospital_id: str | None = None, doctor_id: str | None = None) ->
 
 @app.post("/tokens/book")
 def book_token(payload: BookTokenRequest) -> dict[str, Any]:
+    mode = (payload.payment_mode or "CASH_COUNTER").strip().upper()
+    ref = (payload.payment_ref or "").strip() or None
+    if mode == "UPI_QR" and not ref:
+        raise HTTPException(status_code=400, detail="payment_ref (UTR) is required for UPI_QR")
+    payment_status = "PENDING_VERIFICATION" if mode == "UPI_QR" else "CASH_COUNTER"
     with get_db_connection() as conn:
+        if ref:
+            dup = conn.execute("SELECT 1 FROM tokens WHERE payment_ref = %s", (ref,)).fetchone()
+            if dup:
+                raise HTTPException(status_code=409, detail="Duplicate payment reference")
         doctor = conn.execute(
             """
             SELECT id, hospital_id, avg_mins, current_token, queue_ahead
