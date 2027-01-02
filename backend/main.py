@@ -40,6 +40,13 @@ class WalkInTokenRequest(BaseModel):
     patient_name: str
     phone: str | None = None
 
+
+class HospitalPaymentConfigRequest(BaseModel):
+    upi_id: str | None = None
+    qr_image_url: str | None = None
+    payment_modes: list[str] = ["CASH_COUNTER"]
+    consultation_fee_inr: int = 0
+
 class BookTokenRequest(BaseModel):
     hospital_id: str
     doctor_id: str
@@ -317,3 +324,49 @@ def book_walk_in_token(
         )
     )
     return {**result, "source": "walk-in", "phone": payload.phone}
+
+@app.put("/hospitals/{hospital_id}/payment-config")
+def update_hospital_payment_config(
+    hospital_id: str,
+    payload: HospitalPaymentConfigRequest,
+    _admin: dict[str, Any] = Depends(require_role("ADMIN")),
+) -> dict[str, Any]:
+    modes = [m.strip().upper() for m in (payload.payment_modes or []) if m.strip()]
+    if not modes:
+        modes = ["CASH_COUNTER"]
+    with get_db_connection() as conn:
+        row = conn.execute(
+            """
+            UPDATE hospitals
+            SET upi_id = %s,
+                qr_image_url = %s,
+                payment_modes = %s,
+                consultation_fee_inr = %s
+            WHERE id = %s
+            RETURNING id, upi_id, qr_image_url, payment_modes, consultation_fee_inr
+            """,
+            (payload.upi_id, payload.qr_image_url, modes, max(0, payload.consultation_fee_inr), hospital_id),
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Hospital not found")
+        return dict(row)
+
+@app.post("/tokens/{token_id}/verify-payment")
+def verify_token_payment(
+    token_id: str,
+    _admin: dict[str, Any] = Depends(require_role("ADMIN")),
+) -> dict[str, Any]:
+    with get_db_connection() as conn:
+        row = conn.execute(
+            """
+            UPDATE tokens
+            SET payment_status = 'VERIFIED',
+                payment_verified_at = NOW()
+            WHERE id = %s
+            RETURNING id, code, payment_mode, payment_ref, payment_status, payment_verified_at
+            """,
+            (token_id,),
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Token not found")
+        return dict(row)
